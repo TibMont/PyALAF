@@ -18,27 +18,6 @@ DEFAULT_CONSTRAINT_OPS = {
     'penalty_weight': 1e3,
 }
 
-@dataclass
-class PSOSetup:
-    bounds: tuple                       # bounds for GlobalBestPSO
-    init_pos: np.ndarray                # initial particle positions (in PSO space)
-    mode: str = 'box'                   # 'box' | 'map' | 'penalty'
-    smap: Optional[SimplexMap] = None
-    penalty_weight: float = 1e3
-
-    def wrap_cost(self, f):
-        """Wraps a cost function defined in feature space for the PSO."""
-        if self.mode == 'map':
-            return MappedCost(f, self.smap)
-        if self.mode == 'penalty':
-            return PenalizedCost(f, self.smap, self.penalty_weight)
-        return f
-
-    def to_x(self, P):
-        """Converts PSO positions to feature space."""
-        P = np.atleast_2d(np.asarray(P, float))
-        return self.smap.to_x(P) if self.mode == 'map' else P
-
 class SimplexMap:
     """
     Maps u in [0, 1]^n_dims onto the feasible region
@@ -135,6 +114,26 @@ class SimplexMap:
             v += np.clip(xo - self.o_hi, 0.0, None).sum(axis=1)
         return v
 
+@dataclass
+class PSOSetup:
+    bounds: tuple                       # bounds for GlobalBestPSO
+    init_pos: np.ndarray                # initial particle positions (in PSO space)
+    mode: str = 'box'                   # 'box' | 'map' | 'penalty'
+    smap: Optional[SimplexMap] = None
+    penalty_weight: float = 1e3
+
+    def wrap_cost(self, f):
+        """Wraps a cost function defined in feature space for the PSO."""
+        if self.mode == 'map':
+            return MappedCost(f, self.smap)
+        if self.mode == 'penalty':
+            return PenalizedCost(f, self.smap, self.penalty_weight)
+        return f
+
+    def to_x(self, P):
+        """Converts PSO positions to feature space."""
+        P = np.atleast_2d(np.asarray(P, float))
+        return self.smap.to_x(P) if self.mode == 'map' else P
 
 class MappedCost:
     """Cost in unit-cube coordinates: evaluates f at smap.to_x(U)."""
