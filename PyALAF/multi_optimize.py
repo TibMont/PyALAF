@@ -63,6 +63,7 @@ def run_continuous_batch_learning_multi(
     calculate_test_metrics=True,
     verbose=True,
     single_update=False,
+    constraint_options=None,
     **kwargs
 ):
     """
@@ -301,6 +302,7 @@ def run_continuous_batch_learning_multi(
                 custom_acfn_input=custom_acfn_input,
                 calculate_test_metrics=False,
                 verbose=False,
+                constraint_options=constraint_options,
                 **kwargs
             )
         else:
@@ -447,6 +449,7 @@ def run_continuous_batch_learning_multi(
                 pso_options,
                 rng,
                 n_models,
+                constraint_options,
                 **kwargs
             )
 

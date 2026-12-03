@@ -1,5 +1,5 @@
 """
-This module contains functionality to evaluate the acquisition functions and 
+This module contains functionality to evaluate the acquisition functions and
 find their optimum using different approaches. The supported approaches are:
 - Evaluation on discrete grid
 - Evaluation using LBFGS optimizer from Scipy
@@ -24,6 +24,7 @@ from sklearn.linear_model import LinearRegression
 
 from pyswarms.single.global_best import GlobalBestPSO
 
+from PyALAF.constraint_map import build_pso_setup
 from PyALAF.acfn_continuous import EI_con, POI_con, UCB_con, IDEAL_con, GSx_con
 from PyALAF.acfn_continuous import (
     GSy_con,
@@ -169,6 +170,7 @@ def step_continuous(
     n_jobs,
     pso_options,
     rng,
+    constraint_ops=None,
 ):
     """Evaluating an acquisition function within a continuous intervall.
 
@@ -364,22 +366,18 @@ def step_continuous(
         n_particles = int(pso_options["p"])
         n_iters = int(pso_options["i"])
 
-        lb = lim[0]
-        ub = lim[1]
-        bounds = [lb, ub]
-        init_pos_unscaled = sampler.random(n_particles)
-        init_pos = scale(init_pos_unscaled, *lim)
         np.random.seed(rng.randint(0, 1000000))
+        setup = build_pso_setup(lim, sampler, n_particles, constraint_ops=constraint_ops)
         optimizer = GlobalBestPSO(
             n_particles=n_particles,
             dimensions=dimensions,
             options=pso_options,
-            bounds=bounds,
-            init_pos=init_pos,
+            bounds=setup.bounds,
+            init_pos=setup.init_pos,
         )
         if acquisition_function == "ei":
             cost, new_x = optimizer.optimize(
-                EI_con,
+                setup.wrap_cost(EI_con),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -389,7 +387,7 @@ def step_continuous(
             )
         elif acquisition_function == "poi":
             cost, new_x = optimizer.optimize(
-                POI_con,
+                setup.wrap_cost(POI_con),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -399,7 +397,7 @@ def step_continuous(
             )
         elif acquisition_function == "ucb":
             cost, new_x = optimizer.optimize(
-                UCB_con,
+                setup.wrap_cost(UCB_con),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -408,7 +406,7 @@ def step_continuous(
             )
         elif acquisition_function == "ideal":
             cost, new_x = optimizer.optimize(
-                IDEAL_con,
+                setup.wrap_cost(IDEAL_con),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -421,7 +419,7 @@ def step_continuous(
             )
         elif acquisition_function == "uidal":
             cost, new_x = optimizer.optimize(
-                UIDAL_con,
+                setup.wrap_cost(UIDAL_con),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -431,7 +429,7 @@ def step_continuous(
             )
         elif acquisition_function == "std":
             cost, new_x = optimizer.optimize(
-                std_con,
+                setup.wrap_cost(std_con),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -439,7 +437,7 @@ def step_continuous(
             )
         elif acquisition_function == "GSx":
             cost, new_x = optimizer.optimize(
-                GSx_con,
+                setup.wrap_cost(GSx_con),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -447,7 +445,7 @@ def step_continuous(
             )
         elif acquisition_function == "GSy":
             cost, new_x = optimizer.optimize(
-                GSy_con,
+                setup.wrap_cost(GSy_con),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -457,7 +455,7 @@ def step_continuous(
             )
         elif acquisition_function == "iGS":
             cost, new_x = optimizer.optimize(
-                iGS_con,
+                setup.wrap_cost(iGS_con),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -468,7 +466,7 @@ def step_continuous(
             )
         elif acquisition_function == "SGSx":
             cost, new_x = optimizer.optimize(
-                SGSx_con,
+                setup.wrap_cost(SGSx_con),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -495,7 +493,7 @@ def step_continuous(
                     )
                 models.append(copy.deepcopy(regression_model))
             cost, new_x = optimizer.optimize(
-                QBC_con,
+                setup.wrap_cost(QBC_con),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -520,7 +518,7 @@ def step_continuous(
                 custom_args["poly_x"] = poly_x
 
             cost, new_x = optimizer.optimize(
-                acquisition_function,
+                setup.wrap_cost(acquisition_function),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -531,6 +529,10 @@ def step_continuous(
             raise KeyError(
                 'Acquisition function "{}" not implemented'.format(acquisition_function)
             )
+        new_x = setup.to_x(new_x)[0]
+        if setup.smap is not None and setup.smap.violation(new_x)[0] > 1e-9:
+            warnings.warn("PSO result violates the constraints; increase 'penalty_weight' "
+                      "or use 'method': 'map'")
 
     else:
         raise KeyError('Optimization method "{}" not implemented'.format(opt_method))
@@ -556,6 +558,7 @@ def step_continous_multi(
     pso_options,
     rng,
     n_models,
+    constraint_ops,
     **kwargs
 ):
     """Evaluating an acquisition function within a continuous intervall with the
@@ -845,22 +848,18 @@ def step_continous_multi(
         n_particles = int(pso_options["p"])
         n_iters = int(pso_options["i"])
 
-        lb = lim[0]
-        ub = lim[1]
-        bounds = [lb, ub]
-        init_pos_unscaled = sampler.random(n_particles)
-        init_pos = scale(init_pos_unscaled, *lim)
         np.random.seed(rng.randint(0, 1000000))
+        setup = build_pso_setup(lim, sampler, n_particles, constraint_ops=constraint_ops)
         optimizer = GlobalBestPSO(
             n_particles=n_particles,
             dimensions=dimensions,
             options=pso_options,
-            bounds=bounds,
-            init_pos=init_pos,
+            bounds=setup.bounds,
+            init_pos=setup.init_pos,
         )
         if acquisition_function == "ei":
             cost, new_x = optimizer.optimize(
-                EI_multi,
+                setup.wrap_cost(EI_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -872,7 +871,7 @@ def step_continous_multi(
             )
         elif acquisition_function == "poi":
             cost, new_x = optimizer.optimize(
-                POI_multi,
+                setup.wrap_cost(POI_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -884,7 +883,7 @@ def step_continous_multi(
             )
         elif acquisition_function == "ucb":
             cost, new_x = optimizer.optimize(
-                UCB_multi,
+                setup.wrap_cost(UCB_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -895,7 +894,7 @@ def step_continous_multi(
             )
         elif acquisition_function == "max":
             cost, new_x = optimizer.optimize(
-                max_multi,
+                setup.wrap_cost(max_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -905,7 +904,7 @@ def step_continous_multi(
             )
         elif acquisition_function == "ideal":
             cost, new_x = optimizer.optimize(
-                IDEAL_multi,
+                setup.wrap_cost(IDEAL_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -921,7 +920,7 @@ def step_continous_multi(
 
         elif acquisition_function == "uidal":
             cost, new_x = optimizer.optimize(
-                UIDAL_multi,
+                setup.wrap_cost(UIDAL_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -933,7 +932,7 @@ def step_continous_multi(
             )
         elif acquisition_function == "std":
             cost, new_x = optimizer.optimize(
-                std_multi,
+                setup.wrap_cost(std_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -944,7 +943,7 @@ def step_continous_multi(
 
         elif acquisition_function == "GSx":
             cost, new_x = optimizer.optimize(
-                GSx_multi,
+                setup.wrap_cost(GSx_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -952,7 +951,7 @@ def step_continous_multi(
             )
         elif acquisition_function == "GSy":
             cost, new_x = optimizer.optimize(
-                GSy_multi,
+                setup.wrap_cost(GSy_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -964,7 +963,7 @@ def step_continous_multi(
             )
         elif acquisition_function == "iGS":
             cost, new_x = optimizer.optimize(
-                iGS_multi,
+                setup.wrap_cost(iGS_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -977,7 +976,7 @@ def step_continous_multi(
             )
         elif acquisition_function == "SGSx":
             cost, new_x = optimizer.optimize(
-                SGSx_multi,
+                setup.wrap_cost(SGSx_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -993,7 +992,7 @@ def step_continous_multi(
             X_int_unscaled = sampler.random(n_x_int)
             X_int = scale(X_int_unscaled, *lim)
             cost, new_x = optimizer.optimize(
-                NIPV_multi,
+                setup.wrap_cost(NIPV_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -1024,7 +1023,7 @@ def step_continous_multi(
                     alpha_models.append(copy.deepcopy(regression_models[i]))
                 s_models.append(alpha_models)
             cost, new_x = optimizer.optimize(
-                QBC_multi,
+                setup.wrap_cost(QBC_multi),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -1036,9 +1035,9 @@ def step_continous_multi(
         elif callable(acquisition_function):
             custom_args = {}
             if "x" in custom_acfn_input:
-                custom_args["x"] = estimated_sample_x
+                custom_args["x_sample"] = estimated_sample_x
             if "y" in custom_acfn_input:
-                custom_args["y"] = estimated_observation_y_aggregated
+                custom_args["y_sample"] = estimated_observation_y_aggregated
             if "max_y" in custom_acfn_input:
                 custom_args["max_y"] = np.max(estimated_observation_y_aggregated)
             if "regression_models" in custom_acfn_input:
@@ -1051,7 +1050,7 @@ def step_continous_multi(
                 custom_args["poly_x"] = poly_x
 
             cost, new_x = optimizer.optimize(
-                acquisition_function,
+                setup.wrap_cost(acquisition_function),
                 iters=n_iters,
                 verbose=False,
                 n_processes=n_jobs,
@@ -1063,6 +1062,10 @@ def step_continous_multi(
             raise KeyError(
                 'Acquisition function "{}" not implemented'.format(acquisition_function)
             )
+        new_x = setup.to_x(new_x)[0]
+        if setup.smap is not None and setup.smap.violation(new_x)[0] > 1e-9:
+            warnings.warn("PSO result violates the constraints; increase 'penalty_weight' "
+                      "or use 'method': 'map'")
 
     else:
         raise KeyError('Optimization method "{}" not implemented'.format(opt_method))
